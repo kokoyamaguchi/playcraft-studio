@@ -1,26 +1,140 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* Brand Colors */
+  --token-brand-color-white: #ffffff;
+  --token-brand-color-black: #000000;
+  --token-brand-color-gray-100: #f2f2f2;
+  --token-brand-color-gray-200: #e5e5e5;
+  --token-brand-color-gray-300: #d4d4d4;
+  --token-brand-color-gray-400: #a3a3a3;
+  --token-brand-color-gray-500: #737373;
+  --token-brand-color-gray-600: #525252;
+  --token-brand-color-gray-700: #404040;
+  --token-brand-color-gray-800: #2e2e2e;
+  --token-brand-color-gray-900: #2f2f2f;
+  --token-brand-color-yellow-500: #fd0;
+  --token-brand-color-blue-500: #0066FF;
+
+  /* Brand Spacing */
+  --token-brand-spacing-0: 0px;
+  --token-brand-spacing-4: 4px;
+  --token-brand-spacing-8: 8px;
+  --token-brand-spacing-10: 10px;
+  --token-brand-spacing-12: 12px;
+  --token-brand-spacing-16: 16px;
+  --token-brand-spacing-24: 24px;
+  --token-brand-spacing-32: 32px;
+  --token-brand-spacing-40: 40px;
+  --token-brand-spacing-48: 48px;
+  --token-brand-spacing-64: 64px;
+  --token-brand-spacing-82: 82px;
+  --token-brand-spacing-1026: 1026px;
+
+  /* Brand Typography */
+  --token-brand-typography-fontFamily-serif: var(--font-instrument-serif), serif;
+  --token-brand-typography-fontFamily-sans: var(--font-instrument-sans), sans-serif;
+  --token-brand-typography-fontFamily-brand: var(--font-dm-sans), sans-serif;
+  --token-brand-typography-fontSize-xs: 12px;
+  --token-brand-typography-fontSize-sm: 14px;
+  --token-brand-typography-fontSize-base: 16px;
+  --token-brand-typography-fontSize-lg: 18px;
+  --token-brand-typography-fontSize-xl: 24px;
+  --token-brand-typography-fontSize-2xl: 40px;
+  --token-brand-typography-fontSize-3xl: 70px;
+  --token-brand-typography-fontWeight-regular: 400;
+  --token-brand-typography-fontWeight-bold: 700;
+  --token-brand-typography-lineHeight-tight: 1.2;
+  --token-brand-typography-lineHeight-normal: 1.5;
+  --token-brand-typography-lineHeight-relaxed: 1.75;
+  --token-brand-typography-letterSpacing-normal: 0;
+  --token-brand-typography-letterSpacing-wide: 1.2px;
+
+  /* Brand Sizing */
+  --token-brand-sizing-borderRadius-none: 0px;
+  --token-brand-sizing-borderRadius-sm: 4px;
+  --token-brand-sizing-borderRadius-base: 8px;
+  --token-brand-sizing-borderRadius-md: 12px;
+  --token-brand-sizing-borderRadius-lg: 16px;
+  --token-brand-sizing-borderRadius-full: 9999px;
+
+  /* Alias Colors */
+  --token-alias-color-action-primary: var(--token-brand-color-white);
+  --token-alias-color-action-secondary: var(--token-brand-color-gray-100);
+  --token-alias-color-action-accent: var(--token-brand-color-yellow-500);
+  --token-alias-color-text-primary: var(--token-brand-color-black);
+  --token-alias-color-text-secondary: var(--token-brand-color-gray-900);
+  --token-alias-color-text-tertiary: var(--token-brand-color-gray-500);
+  --token-alias-color-text-inverse: var(--token-brand-color-white);
+  --token-alias-color-background-base: var(--token-brand-color-gray-100);
+  --token-alias-color-background-elevated: var(--token-brand-color-white);
+  --token-alias-color-background-overlay: var(--token-brand-color-gray-800);
+  --token-alias-color-border-default: var(--token-brand-color-gray-300);
+  --token-alias-color-border-subtle: var(--token-brand-color-gray-200);
+  --token-alias-color-border-strong: var(--token-brand-color-gray-800);
+
+  /* Component Tokens */
+  --token-mapped-navigation-bg: var(--token-alias-color-background-elevated);
+  --token-mapped-navigation-border: var(--token-alias-color-border-subtle);
+  --token-mapped-button-bg-default: var(--token-alias-color-action-primary);
+  --token-mapped-button-bg-hover: var(--token-alias-color-action-secondary);
+  --token-mapped-button-text-default: var(--token-alias-color-text-secondary);
+  --token-mapped-button-text-hover: var(--token-alias-color-text-primary);
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --color-white: var(--token-brand-color-white);
+  --color-black: var(--token-brand-color-black);
+  --color-gray-100: var(--token-brand-color-gray-100);
+  --color-gray-800: var(--token-brand-color-gray-800);
+  --color-yellow-500: var(--token-brand-color-yellow-500);
+  --color-blue-500: var(--token-brand-color-blue-500);
+  
+  --color-text-primary: var(--token-alias-color-text-primary);
+  --color-text-secondary: var(--token-alias-color-text-secondary);
+  --color-background-base: var(--token-alias-color-background-base);
+  --color-background-elevated: var(--token-alias-color-background-elevated);
+  
+  --font-serif: var(--token-brand-typography-fontFamily-serif);
+  --font-sans: var(--token-brand-typography-fontFamily-sans);
+  --font-brand: var(--token-brand-typography-fontFamily-brand);
+  
+  --font-size-xs: var(--token-brand-typography-fontSize-xs);
+  --font-size-sm: var(--token-brand-typography-fontSize-sm);
+  --font-size-base: var(--token-brand-typography-fontSize-base);
+  --font-size-lg: var(--token-brand-typography-fontSize-lg);
+  --font-size-xl: var(--token-brand-typography-fontSize-xl);
+  --font-size-2xl: var(--token-brand-typography-fontSize-2xl);
+  --font-size-3xl: var(--token-brand-typography-fontSize-3xl);
+  
+  --font-weight-regular: var(--token-brand-typography-fontWeight-regular);
+  --font-weight-bold: var(--token-brand-typography-fontWeight-bold);
+  
+  --line-height-tight: var(--token-brand-typography-lineHeight-tight);
+  --line-height-normal: var(--token-brand-typography-lineHeight-normal);
+  
+  --letter-spacing-normal: var(--token-brand-typography-letterSpacing-normal);
+  --letter-spacing-wide: var(--token-brand-typography-letterSpacing-wide);
+  
+  --radius-base: var(--token-brand-sizing-borderRadius-base);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--token-alias-color-background-base);
+  color: var(--token-alias-color-text-primary);
+  font-family: var(--token-brand-typography-fontFamily-sans);
+}
+body {
+  background: var(--token-alias-color-background-base);
+  color: var(--token-alias-color-text-primary);
+  font-family: var(--token-brand-typography-fontFamily-sans);
+}
+
+@keyframes pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.2;
+  }
 }
