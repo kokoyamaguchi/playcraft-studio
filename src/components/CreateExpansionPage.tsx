@@ -9,6 +9,7 @@ import { useRouter } from 'next/navigation';
 import Navigation from './Navigation';
 import Dropdown from './Dropdown';
 import MultiSelectDropdown from './MultiSelectDropdown';
+import TextInput from './TextInput';
 import Button from './Button';
 
 const BOARD_GAMES = [
@@ -55,6 +56,7 @@ const PLAYER_COUNTS = [
 export default function CreateExpansionPage() {
   const router = useRouter();
   const [boardGame, setBoardGame] = useState<string>('');
+  const [expansionName, setExpansionName] = useState<string>('');
   const [expansionMode, setExpansionMode] = useState<string>('');
   const [goals, setGoals] = useState<string[]>([]);
   const [cardCount, setCardCount] = useState<string>('Auto');
@@ -68,6 +70,7 @@ export default function CreateExpansionPage() {
 
     const expansionData = {
       boardGame,
+      expansionName,
       expansionMode,
       goals: goals.join(', '),
       cardCount: cardCount === 'Auto' ? 'Auto' : parseInt(cardCount, 10),

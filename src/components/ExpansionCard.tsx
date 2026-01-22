@@ -2,6 +2,8 @@
  * Expansion Card component for Library
  */
 
+import Link from 'next/link';
+
 interface ExpansionCardProps {
   title: string;
   tags: string[];
@@ -12,7 +14,7 @@ interface ExpansionCardProps {
 
 export default function ExpansionCard({ title, tags, description, className = '', href = '#' }: ExpansionCardProps) {
   return (
-    <a 
+    <Link 
       href={href}
       className={`bg-white p-[10px] rounded-[10px] flex flex-col gap-6 min-w-[280px] hover:shadow-md transition-shadow ${className}`}
     >
@@ -49,6 +51,6 @@ export default function ExpansionCard({ title, tags, description, className = ''
           {description}
         </p>
       </div>
-    </a>
+    </Link>
   );
 }

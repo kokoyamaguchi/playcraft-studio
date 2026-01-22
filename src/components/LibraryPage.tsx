@@ -2,30 +2,85 @@
  * Library Page component assembly (9:296)
  */
 
+'use client';
+
+import { useEffect, useState } from 'react';
 import Navigation from './Navigation';
 import ExpansionCard from './ExpansionCard';
 import Button from './Button';
 
+interface StoredExpansion {
+  id: string;
+  title: string;
+  description: string;
+  game: string;
+  cards: Array<{ name: string; description: string }>;
+  changes: string[];
+  tags: string[];
+  createdAt: string;
+  inputData?: {
+    boardGame?: string;
+    expansionMode?: string;
+    goals?: string;
+    cardCount?: string | number;
+    playerCount?: string;
+  };
+}
+
 export default function LibraryPage() {
-  const games = [
-    {
-      name: 'Machi Koro',
-      expansions: [
-        { title: 'Fast-Paced Expansion', tags: ['Add Content', 'More Strategy, Faster Play', '2-6 players'], description: '15 cards, 1 board, & rulebook' },
-        { title: 'Brain Food Expansion', tags: ['Add Content', 'More Strategy, Faster Play', '2-6 players'], description: '15 cards, 1 board, & rulebook' },
-        { title: 'Multi-Player Expansion', tags: ['Add Content', 'More Strategy, Faster Play', '2-6 players'], description: '15 cards, 1 board, & rulebook' },
-        { title: 'Balanced Expansion', tags: ['Add Content', 'More Strategy, Faster Play', '2-6 players'], description: '15 cards, 1 board, & rulebook', href: '/result' },
-      ]
-    },
-    {
-      name: 'Exploding Kittens',
-      expansions: [
-        { title: 'Zombie Expansion', tags: ['Add Content', 'More Strategy, Faster Play', '2-6 players'], description: '15 cards, 1 board, & rulebook' },
-        { title: 'Single-Player Expansion', tags: ['Add Content', 'More Strategy, Faster Play', '2-6 players'], description: '15 cards, 1 board, & rulebook' },
-        { title: 'Party Expansion', tags: ['Add Content', 'More Strategy, Faster Play', '2-6 players'], description: '15 cards, 1 board, & rulebook' },
-      ]
+  const [games, setGames] = useState<Array<{ name: string; expansions: Array<{ id: string; title: string; tags: string[]; description: string; href: string }> }>>([]);
+
+  useEffect(() => {
+    // Read expansions from localStorage
+    const storedExpansionsStr = localStorage.getItem('expansions');
+    if (!storedExpansionsStr) {
+      setGames([]);
+      return;
     }
-  ];
+
+    try {
+      const storedExpansions: StoredExpansion[] = JSON.parse(storedExpansionsStr);
+      
+      // Group expansions by game
+      const gamesMap = new Map<string, StoredExpansion[]>();
+      
+      storedExpansions.forEach(expansion => {
+        const gameName = expansion.game || 'Unknown Game';
+        if (!gamesMap.has(gameName)) {
+          gamesMap.set(gameName, []);
+        }
+        gamesMap.get(gameName)!.push(expansion);
+      });
+
+      // Convert to array format and sort by creation date (newest first)
+      const gamesArray = Array.from(gamesMap.entries()).map(([gameName, expansions]) => {
+        const sortedExpansions = expansions.sort((a, b) => 
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        );
+
+        return {
+          name: gameName,
+          expansions: sortedExpansions.map(exp => {
+            const cardCount = exp.cards?.length || 0;
+            const description = `${cardCount} ${cardCount === 1 ? 'card' : 'cards'}, 1 board, & rulebook`;
+            
+            return {
+              id: exp.id,
+              title: exp.title,
+              tags: exp.tags || [],
+              description,
+              href: `/result?id=${exp.id}`,
+            };
+          }),
+        };
+      });
+
+      setGames(gamesArray);
+    } catch (error) {
+      console.error('Error parsing stored expansions:', error);
+      setGames([]);
+    }
+  }, []);
 
   return (
     <div 
@@ -52,43 +107,42 @@ export default function LibraryPage() {
         </div>
 
         <div className="flex flex-col">
-          {games.map((game, idx) => (
-            <div 
-              key={game.name}
-              className={`px-[82px] py-[24px] flex flex-col gap-6 ${idx % 2 === 0 ? 'bg-[#ebebeb]' : ''}`}
-            >
-              <h2 
-                style={{ 
-                  fontFamily: 'var(--font-instrument-sans), sans-serif',
-                  fontSize: '24px',
-                  fontWeight: 'medium',
-                  letterSpacing: '1.2px',
-                }}
-              >
-                {game.name}
-              </h2>
-              <div className="flex gap-6 overflow-x-auto pb-4 scrollbar-hide">
-                {game.expansions.map(exp => (
-                  <ExpansionCard 
-                    key={exp.title}
-                    title={exp.title}
-                    tags={exp.tags}
-                    description={exp.description}
-                    href={exp.href}
-                  />
-                ))}
-                {idx === 1 && (
-                  <div className="bg-[#cbcbcb] p-1 rounded-full flex items-center justify-center self-center cursor-pointer hover:bg-gray-300">
-                    <div className="bg-[#575757] w-8 h-8 rounded-full flex items-center justify-center">
-                      <svg width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg">
-                        <path d="M6 0V12M0 6H12" stroke="#fefefe" strokeWidth="2"/>
-                      </svg>
-                    </div>
-                  </div>
-                )}
-              </div>
+          {games.length === 0 ? (
+            <div className="px-[82px] py-[24px] text-center">
+              <p style={{ fontFamily: 'var(--font-instrument-sans), sans-serif', fontSize: '18px', color: 'var(--color-text-primary)' }}>
+                No expansions yet. Create your first expansion pack!
+              </p>
             </div>
-          ))}
+          ) : (
+            games.map((game, idx) => (
+              <div 
+                key={game.name}
+                className={`px-[82px] py-[24px] flex flex-col gap-6 ${idx % 2 === 0 ? 'bg-[#ebebeb]' : ''}`}
+              >
+                <h2 
+                  style={{ 
+                    fontFamily: 'var(--font-instrument-sans), sans-serif',
+                    fontSize: '24px',
+                    fontWeight: 'medium',
+                    letterSpacing: '1.2px',
+                  }}
+                >
+                  {game.name}
+                </h2>
+                <div className="flex gap-6 overflow-x-auto pb-4 scrollbar-hide">
+                  {game.expansions.map(exp => (
+                    <ExpansionCard 
+                      key={exp.id}
+                      title={exp.title}
+                      tags={exp.tags}
+                      description={exp.description}
+                      href={exp.href}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))
+          )}
         </div>
       </main>
     </div>

@@ -4,7 +4,7 @@
 
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Navigation from './Navigation';
 import Link from 'next/link';
@@ -12,9 +12,16 @@ import Link from 'next/link';
 export default function DesigningPage() {
   const router = useRouter();
   const [isGenerating, setIsGenerating] = useState(true);
+  const hasGeneratedRef = useRef(false);
 
   useEffect(() => {
+    // Prevent duplicate calls
+    if (hasGeneratedRef.current) {
+      return;
+    }
+    
     const generateExpansion = async () => {
+      hasGeneratedRef.current = true;
       try {
         // Get expansion data from sessionStorage
         const expansionDataStr = sessionStorage.getItem('expansionData');
@@ -42,14 +49,68 @@ export default function DesigningPage() {
 
         const result = await response.json();
         
-        // Store result in sessionStorage for result page
+        // Normalize input data for comparison (to handle goals as string or array)
+        const normalizedInputData = {
+          boardGame: expansionData.boardGame,
+          expansionMode: expansionData.expansionMode,
+          goals: typeof expansionData.goals === 'string' 
+            ? expansionData.goals 
+            : (Array.isArray(expansionData.goals) ? expansionData.goals.join(', ') : ''),
+          cardCount: expansionData.cardCount,
+          playerCount: expansionData.playerCount,
+        };
+        
+        // Check if an expansion with the same prompt already exists
+        const storedExpansions = JSON.parse(localStorage.getItem('expansions') || '[]');
+        const existingExpansionIndex = storedExpansions.findIndex((exp: { inputData?: typeof normalizedInputData }) => {
+          if (!exp.inputData) return false;
+          return (
+            exp.inputData.boardGame === normalizedInputData.boardGame &&
+            exp.inputData.expansionMode === normalizedInputData.expansionMode &&
+            exp.inputData.goals === normalizedInputData.goals &&
+            exp.inputData.cardCount === normalizedInputData.cardCount &&
+            exp.inputData.playerCount === normalizedInputData.playerCount
+          );
+        });
+        
+        let expansionId: string;
+        
+        if (existingExpansionIndex !== -1) {
+          // Update existing expansion
+          const existingExpansion = storedExpansions[existingExpansionIndex];
+          expansionId = existingExpansion.id;
+          
+          storedExpansions[existingExpansionIndex] = {
+            ...existingExpansion,
+            ...result,
+            updatedAt: new Date().toISOString(),
+            inputData: normalizedInputData,
+          };
+        } else {
+          // Create new expansion
+          expansionId = `expansion-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+          
+          const expansionToStore = {
+            id: expansionId,
+            ...result,
+            createdAt: new Date().toISOString(),
+            inputData: normalizedInputData,
+          };
+          
+          storedExpansions.push(expansionToStore);
+        }
+        
+        // Store result in sessionStorage for result page (for immediate redirect)
         sessionStorage.setItem('expansionResult', JSON.stringify(result));
+        
+        // Update localStorage
+        localStorage.setItem('expansions', JSON.stringify(storedExpansions));
         
         setIsGenerating(false);
         
-        // Redirect to result page after a short delay
+        // Redirect to result page with ID after a short delay
         setTimeout(() => {
-          router.push('/result');
+          router.push(`/result?id=${expansionId}`);
         }, 1000);
       } catch (error) {
         console.error('Error generating expansion:', error);
