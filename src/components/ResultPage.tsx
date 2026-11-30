@@ -4,7 +4,7 @@
 
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Navigation from './Navigation';
 import Link from 'next/link';
@@ -19,7 +19,14 @@ interface ExpansionCard {
   description: string;
 }
 
+interface CardImage {
+  cardIndex: number;
+  imageBase64?: string;
+  imageUrl?: string;
+}
+
 interface ExpansionResult {
+  id?: string;
   title: string;
   description: string;
   game: string;
@@ -28,15 +35,110 @@ interface ExpansionResult {
   tags: string[];
 }
 
+type ImageGenerationStatus = 'idle' | 'generating' | 'complete' | 'error';
+
 export default function ResultPage() {
   const searchParams = useSearchParams();
   const [expansionData, setExpansionData] = useState<ExpansionResult | null>(null);
+  const [expansionId, setExpansionId] = useState<string | null>(null);
+  const [cardImages, setCardImages] = useState<CardImage[] | null>(null);
+  const [imageStatus, setImageStatus] = useState<ImageGenerationStatus>('idle');
+  const [imageError, setImageError] = useState<string | null>(null);
   const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
+
+  // Check sessionStorage for pre-generated images
+  const checkForPreGeneratedImages = useCallback((id: string) => {
+    const status = sessionStorage.getItem(`cardImages_status_${id}`);
+    
+    if (status === 'complete') {
+      const imagesStr = sessionStorage.getItem(`cardImages_${id}`);
+      if (imagesStr) {
+        try {
+          const images = JSON.parse(imagesStr);
+          setCardImages(images);
+          setImageStatus('complete');
+          return true;
+        } catch (e) {
+          console.error('Error parsing card images:', e);
+        }
+      }
+    } else if (status === 'generating') {
+      setImageStatus('generating');
+      return false;
+    } else if (status === 'error') {
+      const error = sessionStorage.getItem(`cardImages_error_${id}`);
+      setImageError(error || 'Unknown error');
+      setImageStatus('error');
+      return false;
+    }
+    
+    return false;
+  }, []);
+
+  // Poll for image generation status
+  useEffect(() => {
+    if (!expansionId || imageStatus === 'complete' || imageStatus === 'error') {
+      return;
+    }
+
+    // Check immediately
+    if (checkForPreGeneratedImages(expansionId)) {
+      return;
+    }
+
+    // If generating, poll every 2 seconds
+    if (imageStatus === 'generating') {
+      const interval = setInterval(() => {
+        const status = sessionStorage.getItem(`cardImages_status_${expansionId}`);
+        
+        if (status === 'complete') {
+          const imagesStr = sessionStorage.getItem(`cardImages_${expansionId}`);
+          if (imagesStr) {
+            try {
+              const images = JSON.parse(imagesStr);
+              setCardImages(images);
+              setImageStatus('complete');
+            } catch (e) {
+              console.error('Error parsing card images:', e);
+            }
+          }
+          clearInterval(interval);
+        } else if (status === 'error') {
+          const error = sessionStorage.getItem(`cardImages_error_${expansionId}`);
+          setImageError(error || 'Unknown error');
+          setImageStatus('error');
+          clearInterval(interval);
+        }
+      }, 2000);
+
+      return () => clearInterval(interval);
+    }
+  }, [expansionId, imageStatus, checkForPreGeneratedImages]);
 
   const handlePrintMaterials = async () => {
     if (!expansionData || isGeneratingPDF) return;
     
+    // Check if images are still generating
+    if (imageStatus === 'generating') {
+      alert('Card images are still being generated. Please wait a moment and try again.');
+      return;
+    }
+    
+    // Check if there was an error
+    if (imageStatus === 'error') {
+      alert(`Failed to generate card images:\n\n${imageError || 'Unknown error'}\n\nPlease try creating a new expansion.`);
+      return;
+    }
+    
+    // Check if images are ready
+    if (!cardImages || cardImages.length === 0) {
+      alert('Card images are not available. Please try creating a new expansion.');
+      return;
+    }
+    
+    // Generate the PDF with the cached images
     setIsGeneratingPDF(true);
+    
     try {
       const response = await fetch('/api/generate-pdf', {
         method: 'POST',
@@ -44,108 +146,119 @@ export default function ResultPage() {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          cards: expansionData.cards,
-          game: expansionData.game,
+          cardImages: cardImages,
           title: expansionData.title,
         }),
       });
 
       if (!response.ok) {
-        let errorData: any = {};
-        const contentType = response.headers.get('content-type');
-        
-        try {
-          if (contentType && contentType.includes('application/json')) {
-            const text = await response.text();
-            console.error('Error response text:', text);
-            console.error('Error response status:', response.status, response.statusText);
-            if (text && text.trim()) {
-              errorData = JSON.parse(text);
-            } else {
-              errorData = { error: 'Empty response from server', details: `Status: ${response.status} ${response.statusText}` };
-            }
-          } else {
-            const text = await response.text();
-            console.error('Non-JSON error response:', text);
-            errorData = { error: text || 'Unknown error', details: `Response was not JSON. Status: ${response.status}` };
-          }
-        } catch (parseError) {
-          console.error('Error parsing error response:', parseError);
-          errorData = { error: 'Failed to parse error response', details: `Status: ${response.status} ${response.statusText}` };
-        }
-        
-        // Check if errorData is empty or only has empty values
-        if (!errorData || (Object.keys(errorData).length === 0) || (Object.values(errorData).every(v => !v))) {
-          errorData = { 
-            error: 'Server returned an empty error response', 
-            details: `Status: ${response.status} ${response.statusText}. This might indicate a server-side error. Check server logs.` 
-          };
-        }
-        
-        console.error('PDF generation error data:', errorData);
-        const errorMessage = errorData.error || errorData.details || `Failed to generate PDF: ${response.status} ${response.statusText}`;
-        const errorDetails = errorData.errors && Array.isArray(errorData.errors) && errorData.errors.length > 0 
-          ? `\n\nErrors:\n${errorData.errors.join('\n')}` 
-          : '';
-        throw new Error(`${errorMessage}${errorDetails}`);
+        const errorData = await response.json().catch(() => ({ error: 'Unknown error' }));
+        throw new Error(errorData.error || errorData.details || 'Failed to generate PDF');
       }
 
       const blob = await response.blob();
       const url = window.URL.createObjectURL(blob);
       window.open(url, '_blank');
-      // Clean up after a delay to allow the browser to load the PDF
       setTimeout(() => window.URL.revokeObjectURL(url), 1000);
     } catch (error) {
       console.error('Error generating PDF:', error);
       const errorMessage = error instanceof Error ? error.message : 'Failed to generate PDF. Please try again.';
-      
-      // Check for common error types and provide user-friendly messages
-      let userMessage = errorMessage;
-      if (errorMessage.includes('billing_hard_limit_reached') || errorMessage.includes('Billing hard limit')) {
-        userMessage = 'OpenAI billing limit reached. Please check your OpenAI account billing settings and add credits to continue generating card images.';
-      } else if (errorMessage.includes('rate_limit') || errorMessage.includes('Rate limit')) {
-        userMessage = 'Too many requests. Please wait a moment and try again.';
-      } else if (errorMessage.includes('invalid_api_key') || errorMessage.includes('API key')) {
-        userMessage = 'Invalid OpenAI API key. Please check your API key configuration.';
-      }
-      
-      alert(`Failed to generate PDF:\n\n${userMessage}`);
+      alert(`Failed to generate PDF:\n\n${errorMessage}`);
     } finally {
       setIsGeneratingPDF(false);
     }
   };
 
   useEffect(() => {
-    const expansionId = searchParams.get('id');
+    const id = searchParams.get('id');
+    setExpansionId(id);
     
-    if (expansionId) {
-      // Load specific expansion from localStorage
-      try {
-        const storedExpansionsStr = localStorage.getItem('expansions');
-        if (storedExpansionsStr) {
-          const storedExpansions = JSON.parse(storedExpansionsStr);
-          const expansion = storedExpansions.find((exp: { id: string }) => exp.id === expansionId);
-          if (expansion) {
-            setExpansionData(expansion);
-            return;
+    if (id) {
+      // Check for pre-generated images first (from sessionStorage during generation)
+      checkForPreGeneratedImages(id);
+      
+      // Fetch expansion data from the API (Neon database) with localStorage fallback
+      const fetchGeneration = async () => {
+        // Try API first
+        try {
+          const response = await fetch(`/api/generations/${id}`);
+          if (response.ok) {
+            const data = await response.json();
+            if (data.generation) {
+              const gen = data.generation;
+              setExpansionData({
+                id: gen.id,
+                title: gen.title,
+                description: gen.description,
+                game: gen.game,
+                cards: gen.cards,
+                changes: gen.changes,
+                tags: gen.tags,
+              });
+              
+              // If images are stored in the database, load them
+              if (gen.images_blob_url && imageStatus !== 'complete') {
+                try {
+                  const images = JSON.parse(gen.images_blob_url);
+                  if (images && images.length > 0) {
+                    setCardImages(images.map((img: { cardIndex: number; blobUrl: string }) => ({
+                      cardIndex: img.cardIndex,
+                      imageUrl: img.blobUrl,
+                    })));
+                    setImageStatus('complete');
+                  }
+                } catch (e) {
+                  console.error('Error parsing images from database:', e);
+                }
+              }
+              return;
+            }
+          }
+        } catch (error) {
+          console.error('Error fetching generation from API:', error);
+        }
+        
+        // Fallback to localStorage
+        try {
+          const storedExpansionsStr = localStorage.getItem('expansions');
+          if (storedExpansionsStr) {
+            const storedExpansions = JSON.parse(storedExpansionsStr);
+            const expansion = storedExpansions.find((exp: ExpansionResult) => exp.id === id);
+            if (expansion) {
+              setExpansionData(expansion);
+              return;
+            }
+          }
+        } catch (error) {
+          console.error('Error loading expansion from localStorage:', error);
+        }
+        
+        // Final fallback to sessionStorage (for immediate access after generation)
+        const resultStr = sessionStorage.getItem('expansionResult');
+        if (resultStr) {
+          try {
+            const result = JSON.parse(resultStr);
+            setExpansionData(result);
+          } catch (error) {
+            console.error('Error parsing expansion result:', error);
           }
         }
-      } catch (error) {
-        console.error('Error loading expansion from localStorage:', error);
+      };
+      
+      fetchGeneration();
+    } else {
+      // No ID provided - fallback to sessionStorage
+      const resultStr = sessionStorage.getItem('expansionResult');
+      if (resultStr) {
+        try {
+          const result = JSON.parse(resultStr);
+          setExpansionData(result);
+        } catch (error) {
+          console.error('Error parsing expansion result:', error);
+        }
       }
     }
-    
-    // Fallback to sessionStorage (for backward compatibility)
-    const resultStr = sessionStorage.getItem('expansionResult');
-    if (resultStr) {
-      try {
-        const result = JSON.parse(resultStr);
-        setExpansionData(result);
-      } catch (error) {
-        console.error('Error parsing expansion result:', error);
-      }
-    }
-  }, [searchParams]);
+  }, [searchParams, checkForPreGeneratedImages, imageStatus]);
 
   // Fallback data if no expansion data is found
   const displayData: ExpansionResult = expansionData || {
@@ -164,6 +277,17 @@ export default function ResultPage() {
     ],
     tags: ['Add Content', 'More Strategy, Faster Play', '2-6 players'],
   };
+
+  // Determine button text based on status
+  const getButtonText = () => {
+    if (isGeneratingPDF) return 'Creating PDF...';
+    if (imageStatus === 'generating') return 'Generating Cards...';
+    if (imageStatus === 'error') return 'Generation Failed';
+    if (imageStatus === 'complete') return 'Print Materials';
+    return 'Print Materials';
+  };
+
+  const isButtonDisabled = isGeneratingPDF || imageStatus === 'generating';
 
   return (
     <div 
@@ -250,7 +374,7 @@ export default function ResultPage() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-12">
                 <section className="flex flex-col gap-2">
                   <h3 className="italic" style={{ fontFamily: 'var(--font-instrument-serif), serif', fontSize: '24px' }}>
-                    What’s included
+                    What's included
                   </h3>
                   <ul className="list-disc list-inside text-[14px]" style={{ fontFamily: 'var(--font-instrument-sans), sans-serif' }}>
                     {displayData.cards.map((card, idx) => (
@@ -281,7 +405,7 @@ export default function ResultPage() {
                   <a href="#">Download Rulebook</a>
                   <button 
                     onClick={handlePrintMaterials}
-                    disabled={isGeneratingPDF}
+                    disabled={isButtonDisabled}
                     className="cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     style={{ 
                       fontFamily: 'var(--font-instrument-serif), serif',
@@ -292,7 +416,7 @@ export default function ResultPage() {
                       padding: 0,
                     }}
                   >
-                    {isGeneratingPDF ? 'Generating PDF...' : 'Print Materials'}
+                    {getButtonText()}
                   </button>
                 </div>
               </div>

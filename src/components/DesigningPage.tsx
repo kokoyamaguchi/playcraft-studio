@@ -9,6 +9,67 @@ import { useRouter } from 'next/navigation';
 import Navigation from './Navigation';
 import Link from 'next/link';
 
+interface Card {
+  name: string;
+  description: string;
+}
+
+interface CardImage {
+  cardIndex: number;
+  imageBase64: string;
+}
+
+// Generate card images in the background and store in sessionStorage
+// Now also uploads to Vercel Blob and stores URLs in Neon
+async function generateCardImages(cards: Card[], game: string, generationId: string) {
+  try {
+    // Mark that generation has started
+    sessionStorage.setItem(`cardImages_status_${generationId}`, 'generating');
+    
+    const response = await fetch('/api/generate-card-images', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ cards, game, generationId }),
+    });
+
+    if (!response.ok) {
+      let errorData: { error?: string; details?: string; errors?: string[] } = { error: 'Unknown error' };
+      try {
+        const text = await response.text();
+        console.error('Card image generation error response:', text);
+        if (text) {
+          errorData = JSON.parse(text);
+        }
+      } catch (e) {
+        console.error('Failed to parse error response:', e);
+      }
+      console.error('Card image generation error:', errorData);
+      sessionStorage.setItem(`cardImages_status_${generationId}`, 'error');
+      const errorMessage = errorData.error || errorData.details || 'Failed to generate images';
+      sessionStorage.setItem(`cardImages_error_${generationId}`, errorMessage);
+      return;
+    }
+
+    const result = await response.json();
+    
+    if (result.success && result.images && result.images.length > 0) {
+      // Store images in sessionStorage (now contains URLs instead of base64)
+      sessionStorage.setItem(`cardImages_${generationId}`, JSON.stringify(result.images));
+      sessionStorage.setItem(`cardImages_status_${generationId}`, 'complete');
+      console.log(`Successfully generated ${result.images.length} card images and stored in Vercel Blob`);
+    } else {
+      sessionStorage.setItem(`cardImages_status_${generationId}`, 'error');
+      sessionStorage.setItem(`cardImages_error_${generationId}`, 'No images generated');
+    }
+  } catch (error) {
+    console.error('Error generating card images:', error);
+    sessionStorage.setItem(`cardImages_status_${generationId}`, 'error');
+    sessionStorage.setItem(`cardImages_error_${generationId}`, error instanceof Error ? error.message : 'Unknown error');
+  }
+}
+
 export default function DesigningPage() {
   const router = useRouter();
   const [isGenerating, setIsGenerating] = useState(true);
@@ -49,7 +110,20 @@ export default function DesigningPage() {
 
         const result = await response.json();
         
-        // Normalize input data for comparison (to handle goals as string or array)
+        // The API returns a generationId (from database or local fallback)
+        const generationId = result.generationId;
+        
+        if (!generationId) {
+          throw new Error('No generation ID returned from API');
+        }
+        
+        console.log(`Generation ID: ${generationId}`);
+        
+        // Store result in sessionStorage for result page (for immediate access)
+        sessionStorage.setItem('expansionResult', JSON.stringify(result));
+        sessionStorage.setItem('currentGenerationId', generationId);
+        
+        // Also store in localStorage as fallback (for when database isn't configured)
         const normalizedInputData = {
           boardGame: expansionData.boardGame,
           expansionMode: expansionData.expansionMode,
@@ -60,57 +134,25 @@ export default function DesigningPage() {
           playerCount: expansionData.playerCount,
         };
         
-        // Check if an expansion with the same prompt already exists
         const storedExpansions = JSON.parse(localStorage.getItem('expansions') || '[]');
-        const existingExpansionIndex = storedExpansions.findIndex((exp: { inputData?: typeof normalizedInputData }) => {
-          if (!exp.inputData) return false;
-          return (
-            exp.inputData.boardGame === normalizedInputData.boardGame &&
-            exp.inputData.expansionMode === normalizedInputData.expansionMode &&
-            exp.inputData.goals === normalizedInputData.goals &&
-            exp.inputData.cardCount === normalizedInputData.cardCount &&
-            exp.inputData.playerCount === normalizedInputData.playerCount
-          );
-        });
-        
-        let expansionId: string;
-        
-        if (existingExpansionIndex !== -1) {
-          // Update existing expansion
-          const existingExpansion = storedExpansions[existingExpansionIndex];
-          expansionId = existingExpansion.id;
-          
-          storedExpansions[existingExpansionIndex] = {
-            ...existingExpansion,
-            ...result,
-            updatedAt: new Date().toISOString(),
-            inputData: normalizedInputData,
-          };
-        } else {
-          // Create new expansion
-          expansionId = `expansion-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-          
-          const expansionToStore = {
-            id: expansionId,
-            ...result,
-            createdAt: new Date().toISOString(),
-            inputData: normalizedInputData,
-          };
-          
-          storedExpansions.push(expansionToStore);
-        }
-        
-        // Store result in sessionStorage for result page (for immediate redirect)
-        sessionStorage.setItem('expansionResult', JSON.stringify(result));
-        
-        // Update localStorage
+        const expansionToStore = {
+          id: generationId,
+          ...result,
+          createdAt: new Date().toISOString(),
+          inputData: normalizedInputData,
+        };
+        storedExpansions.push(expansionToStore);
         localStorage.setItem('expansions', JSON.stringify(storedExpansions));
+        
+        // Start generating card images in the background
+        console.log('Starting card image generation...');
+        generateCardImages(result.cards, result.game, generationId);
         
         setIsGenerating(false);
         
-        // Redirect to result page with ID after a short delay
+        // Redirect to result page with generation ID after a short delay
         setTimeout(() => {
-          router.push(`/result?id=${expansionId}`);
+          router.push(`/result?id=${generationId}`);
         }, 1000);
       } catch (error) {
         console.error('Error generating expansion:', error);

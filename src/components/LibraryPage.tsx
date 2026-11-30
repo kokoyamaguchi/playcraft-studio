@@ -17,8 +17,8 @@ interface StoredExpansion {
   cards: Array<{ name: string; description: string }>;
   changes: string[];
   tags: string[];
-  createdAt: string;
-  inputData?: {
+  created_at: string;
+  input_data?: {
     boardGame?: string;
     expansionMode?: string;
     goals?: string;
@@ -29,22 +29,45 @@ interface StoredExpansion {
 
 export default function LibraryPage() {
   const [games, setGames] = useState<Array<{ name: string; expansions: Array<{ id: string; title: string; tags: string[]; description: string; href: string }> }>>([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // Read expansions from localStorage
-    const storedExpansionsStr = localStorage.getItem('expansions');
-    if (!storedExpansionsStr) {
-      setGames([]);
-      return;
-    }
-
-    try {
-      const storedExpansions: StoredExpansion[] = JSON.parse(storedExpansionsStr);
+    // Fetch expansions from the API (Neon database) with localStorage fallback
+    const fetchGenerations = async () => {
+      let generations: StoredExpansion[] = [];
+      
+      // Try to fetch from API first
+      try {
+        const response = await fetch('/api/generations');
+        if (response.ok) {
+          const data = await response.json();
+          generations = data.generations || [];
+        }
+      } catch (error) {
+        console.error('Error fetching generations from API:', error);
+      }
+      
+      // If no generations from API, fallback to localStorage
+      if (generations.length === 0) {
+        try {
+          const storedExpansionsStr = localStorage.getItem('expansions');
+          if (storedExpansionsStr) {
+            const localExpansions = JSON.parse(storedExpansionsStr);
+            // Normalize field names (localStorage uses createdAt, API uses created_at)
+            generations = localExpansions.map((exp: StoredExpansion & { createdAt?: string }) => ({
+              ...exp,
+              created_at: exp.created_at || exp.createdAt || new Date().toISOString(),
+            }));
+          }
+        } catch (localError) {
+          console.error('Error reading from localStorage:', localError);
+        }
+      }
       
       // Group expansions by game
       const gamesMap = new Map<string, StoredExpansion[]>();
       
-      storedExpansions.forEach(expansion => {
+      generations.forEach(expansion => {
         const gameName = expansion.game || 'Unknown Game';
         if (!gamesMap.has(gameName)) {
           gamesMap.set(gameName, []);
@@ -55,7 +78,7 @@ export default function LibraryPage() {
       // Convert to array format and sort by creation date (newest first)
       const gamesArray = Array.from(gamesMap.entries()).map(([gameName, expansions]) => {
         const sortedExpansions = expansions.sort((a, b) => 
-          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
         );
 
         return {
@@ -76,10 +99,10 @@ export default function LibraryPage() {
       });
 
       setGames(gamesArray);
-    } catch (error) {
-      console.error('Error parsing stored expansions:', error);
-      setGames([]);
-    }
+      setLoading(false);
+    };
+
+    fetchGenerations();
   }, []);
 
   return (
@@ -107,7 +130,13 @@ export default function LibraryPage() {
         </div>
 
         <div className="flex flex-col">
-          {games.length === 0 ? (
+          {loading ? (
+            <div className="px-[82px] py-[24px] text-center">
+              <p style={{ fontFamily: 'var(--font-instrument-sans), sans-serif', fontSize: '18px', color: 'var(--color-text-primary)' }}>
+                Loading your expansions...
+              </p>
+            </div>
+          ) : games.length === 0 ? (
             <div className="px-[82px] py-[24px] text-center">
               <p style={{ fontFamily: 'var(--font-instrument-sans), sans-serif', fontSize: '18px', color: 'var(--color-text-primary)' }}>
                 No expansions yet. Create your first expansion pack!

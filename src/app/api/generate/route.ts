@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import OpenAI from 'openai';
+import { createGeneration } from '@/lib/db';
 
 export async function POST(request: NextRequest) {
   try {
@@ -18,50 +19,76 @@ export async function POST(request: NextRequest) {
     });
 
     const body = await request.json();
-    const { boardGame = 'Machi Koro', expansionMode = 'Add Content', goals = '', cardCount = 'Auto', playerCount = 'Auto' } = body;
+    const { boardGame = 'Machi Koro', expansionMode = 'Add Content', goals = '', cardCount = 'Auto', playerCount = 'Auto', userId } = body;
+
+    // Determine the exact number of cards to generate
+    const numberOfCards = cardCount === 'Auto' || cardCount === 'auto' 
+      ? 5 // Default to 5 cards for Auto
+      : parseInt(cardCount as string, 10);
 
     // Build dynamic prompt sections
-    const expansionModeDescription = {
+    const expansionModeDescriptions: Record<string, string> = {
       'Add Content': 'add new content and components to the game',
       'Modify Rules': 'modify or change existing rules and mechanics',
       'Add Variants': 'add new game variants or alternative ways to play'
-    }[expansionMode] || 'expand the game';
+    };
+    const expansionModeDescription = expansionModeDescriptions[expansionMode as string] || 'expand the game';
 
     const goalsText = goals ? `\nExpansion Goals: ${goals}` : '';
-    
-    const cardCountText = cardCount === 'Auto' || cardCount === 'auto' 
-      ? 'an appropriate number of cards (determine the best count based on the expansion mode and goals)' 
-      : `exactly ${cardCount} cards`;
     
     const playerCountText = playerCount === 'Auto' || playerCount === 'auto'
       ? 'appropriate for the base game\'s player count'
       : `for ${playerCount} players`;
 
-    const requirements = [
-      `Align with the expansion mode: ${expansionMode}`,
-      ...(goals ? [`Address the following goals: ${goals}`] : []),
-      `Maintain the game's core mechanics and feel`,
-      `Are creative and thematic`,
-      `Enhance gameplay in meaningful ways`
-    ];
+    const prompt = `You are an expert board game designer. I need you to create an expansion pack for the board game "${boardGame}".
 
-    const prompt = `Create a board game expansion pack for ${boardGame}.
+STEP 1 - RESEARCH THE GAME'S CARD STRUCTURE:
+Search the web to find detailed information about "${boardGame}" cards. Research and identify:
+- What types of cards exist in the game
+- What attributes/fields each card type has
+- The naming conventions and style used for card names
+- The typical effect descriptions and how they are worded
+- Any icons, symbols, or visual elements that appear on cards
+- The game's theme and aesthetic
+
+STEP 2 - GENERATE EXPANSION CARDS:
+Based on your research, create exactly ${numberOfCards} new cards for this expansion.
 
 Expansion Mode: ${expansionMode} - This expansion should ${expansionModeDescription}.${goalsText}
 Player Count: ${playerCountText}
 
-Generate ${cardCountText} that:
-${requirements.map((req, i) => `${i + 1}. ${req}`).join('\n')}
+Requirements:
+1. Each card name MUST follow the naming conventions and style of "${boardGame}"
+2. Each card MUST have all the attributes that cards in "${boardGame}" have
+3. Cards should align with the expansion mode: ${expansionMode}
+${goals ? `4. Cards should address these goals: ${goals}` : ''}
+5. Cards must be balanced and fit with the original game
 
+STEP 3 - RETURN JSON:
 Return a JSON object with this exact structure:
+
 {
   "title": "A creative title for this expansion pack",
-  "description": "A brief description of what this expansion does and how it relates to the expansion mode and goals",
+  "description": "A brief description of what this expansion does",
   "game": "${boardGame}",
+  "gameCardStructure": {
+    "attributes": ["list of all attributes a card in this game has"],
+    "cardTypes": ["list of card types in this game"],
+    "namingStyle": "description of how cards are typically named in this game",
+    "visualElements": ["list of visual elements on cards like icons, colors, borders"]
+  },
   "cards": [
     {
-      "name": "Card name",
-      "description": "What this card does and how it supports the expansion mode and goals"
+      "name": "Card name following the game's naming style",
+      "description": "One-line summary of what this card does (for display purposes)",
+      "cardDetails": {
+        // Include ALL game-specific attributes here based on your research
+        // This object should contain everything needed to create an accurate card image
+        // Examples by game:
+        // Machi Koro: { "cost": 3, "activation": "7", "cardType": "Restaurant", "cardColor": "red", "icon": "cup", "effect": "Get 2 coins from the player who rolled" }
+        // Exploding Kittens: { "cardType": "Action", "effect": "Skip your turn without drawing", "quantity": 4 }
+        // Catan: { "cardType": "Development", "effect": "Move the robber and steal a resource", "category": "Knight" }
+      }
     }
   ],
   "changes": [
@@ -69,31 +96,89 @@ Return a JSON object with this exact structure:
     "Another way the game changes"
   ],
   "tags": ["tag1", "tag2", "tag3"]
-}`;
+}
 
-    console.log('Calling OpenAI API with model: gpt-4o-mini');
+IMPORTANT: 
+- Generate EXACTLY ${numberOfCards} cards
+- The "cardDetails" object for each card MUST contain all the attributes you identified in your research
+- This information will be used to generate accurate card images that match the original game's style
+- Return ONLY the raw JSON object, no markdown code blocks or additional text`;
+
+    console.log('Calling OpenAI Responses API with web search for game research');
     
-    const completion = await openai.chat.completions.create({
-      model: "gpt-4o-mini", // Using gpt-4o-mini for cost efficiency, can change to "gpt-4" if needed
-      messages: [
-        {
-          role: "system",
-          content: "You are an expert board game designer specializing in creating balanced expansion packs. Always return valid JSON."
-        },
-        {
-          role: "user",
-          content: prompt
-        }
-      ],
-      response_format: { type: "json_object" },
-      temperature: 0.8,
+    // Use the Responses API with web search to gather accurate game information
+    const response = await openai.responses.create({
+      model: "gpt-4o",
+      tools: [{ type: "web_search_preview" }],
+      input: prompt,
     });
 
     console.log('OpenAI API response received');
 
-    const result = JSON.parse(completion.choices[0].message.content || '{}');
+    // Get the text output directly from the response
+    const outputText = response.output_text || '';
     
-    return NextResponse.json(result);
+    // Extract JSON from the response (may be wrapped in markdown code blocks)
+    let resultText = outputText;
+    const jsonMatch = outputText.match(/```(?:json)?\s*([\s\S]*?)```/);
+    if (jsonMatch) {
+      resultText = jsonMatch[1].trim();
+    } else {
+      // Try to find JSON object directly
+      const jsonStart = outputText.indexOf('{');
+      const jsonEnd = outputText.lastIndexOf('}');
+      if (jsonStart !== -1 && jsonEnd !== -1) {
+        resultText = outputText.substring(jsonStart, jsonEnd + 1);
+      }
+    }
+    
+    if (!resultText || resultText === '{}') {
+      console.error('No valid JSON found in response:', outputText);
+      throw new Error('Failed to parse expansion data from AI response');
+    }
+    
+    const result = JSON.parse(resultText);
+    
+    // Store the generation in Neon database (if configured)
+    let generationId: string | null = null;
+    
+    if (process.env.DATABASE_URL) {
+      try {
+        const inputData = {
+          boardGame,
+          expansionMode,
+          goals: typeof goals === 'string' ? goals : (Array.isArray(goals) ? goals.join(', ') : ''),
+          cardCount,
+          playerCount,
+        };
+        
+        generationId = await createGeneration({
+          userId: userId || 'test-user',
+          title: result.title || 'Untitled Expansion',
+          description: result.description || '',
+          game: result.game || boardGame,
+          cards: result.cards || [],
+          changes: result.changes || [],
+          tags: result.tags || [],
+          inputData,
+        });
+        
+        console.log(`Generation stored with ID: ${generationId}`);
+      } catch (dbError) {
+        console.error('Database storage failed (continuing without persistence):', dbError);
+        // Generate a fallback ID so the app still works
+        generationId = `local-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+      }
+    } else {
+      console.warn('DATABASE_URL not configured - generation will not be persisted');
+      // Generate a fallback ID so the app still works
+      generationId = `local-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+    }
+    
+    return NextResponse.json({
+      ...result,
+      generationId,
+    });
   } catch (error) {
     console.error('OpenAI API error:', error);
     return NextResponse.json(
